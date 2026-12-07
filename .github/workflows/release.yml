@@ -1,0 +1,24 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python scripts/build_exe.py
+      - run: Compress-Archive -Path dist/OmniSave -DestinationPath OmniSave-windows.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: OmniSave-windows.zip
+          generate_release_notes: true
