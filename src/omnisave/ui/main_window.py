@@ -140,6 +140,9 @@ class MainWindow(QMainWindow):
         if not looks_like_url(url):
             self.toast.show_message("That doesn't look like a link.")
             return
+        if detect_platform(url) is Platform.OTHER:
+            self.toast.show_message("Only YouTube, Instagram, TikTok and Pinterest links are supported.")
+            return
         card = DownloadCard(url if "://" in url else "https://" + url, detect_platform(url), quality)
         card.remove_requested.connect(lambda: self._remove(card))
         card.retry_requested.connect(lambda: self._retry(card))

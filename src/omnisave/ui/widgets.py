@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core import DownloadResult, MediaInfo, Platform, Progress, Quality
+from ..core import DownloadResult, MediaInfo, Platform, Progress, Quality, is_media
 from . import theme
 from .icons import icon
 
@@ -49,14 +49,19 @@ def human_time(seconds: float | None) -> str:
 
 
 def open_path(path: Path) -> None:
-    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+    """Open a downloaded media file, or a folder. Never runs other file types."""
+    if path.is_dir() or is_media(path):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+    else:
+        reveal_in_folder(path)
 
 
 def reveal_in_folder(path: Path) -> None:
-    if sys.platform == "win32" and path.exists():
-        subprocess.Popen(["explorer", "/select,", str(path)])
+    if sys.platform == "win32" and path.is_file():
+        subprocess.Popen(["explorer", "/select,", str(path)])  # list form: no shell, no injection
     else:
-        open_path(path if path.is_dir() else path.parent)
+        folder = path if path.is_dir() else path.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 # ------------------------------------------------------------------ small pieces
@@ -142,13 +147,25 @@ class ThumbnailLoader:
     def __init__(self) -> None:
         self._manager = QNetworkAccessManager()
 
+    MAX_BYTES = 5 * 1024 * 1024
+
     def load(self, url: str, target: Thumbnail) -> None:
-        request = QNetworkRequest(QUrl(url))
+        qurl = QUrl(url)
+        if qurl.scheme() != "https":  # never read file:// or plain-http URLs that come from a website
+            return
+        request = QNetworkRequest(qurl)
         request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, "Mozilla/5.0")
         request.setAttribute(
             QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy
         )
+        request.setTransferTimeout(15000)
         reply = self._manager.get(request)
+
+        def check_size(received: int, _total: int) -> None:
+            if received > self.MAX_BYTES:  # a "thumbnail" this big isn't one
+                reply.abort()
+
+        reply.downloadProgress.connect(check_size)
 
         def done() -> None:
             if reply.error() == QNetworkReply.NetworkError.NoError:

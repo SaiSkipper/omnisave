@@ -72,6 +72,14 @@ def test_detect_platform(url, expected):
     assert detect_platform(url) is expected
 
 
+def test_only_media_files_count_as_openable():
+    from omnisave.core import is_media
+
+    assert is_media("clip.MP4") and is_media(Path("song.mp3")) and is_media("pin.webp")
+    for name in ("setup.exe", "run.bat", "x.lnk", "page.html", "a.mp4.exe", "script.ps1", "noext"):
+        assert not is_media(name)
+
+
 def test_looks_like_url():
     assert looks_like_url("https://youtu.be/x")
     assert looks_like_url("tiktok.com/@a/video/1")
@@ -96,6 +104,25 @@ def test_probe_playlist_counts_entries_and_finds_thumbnail():
     assert info.thumbnail == "b"
     _, options, download = engine.calls[0]
     assert download is False and options["extract_flat"] == "in_playlist"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/malware.exe",  # generic sites are refused
+        "https://youtube.com@evil.example/x",  # user-info trick: the real host is evil.example
+        "file:///C:/Windows/System32/calc.exe",
+        "ftp://youtube.com/x",
+        "javascript:alert(1)",
+    ],
+)
+def test_unsupported_or_dangerous_links_never_reach_the_engine(url, tmp_path):
+    engine = FakeEngine()
+    with pytest.raises(DownloadError):
+        Downloader(engine).probe(url)
+    with pytest.raises(DownloadError):
+        Downloader(engine).download(url, tmp_path)
+    assert engine.calls == []
 
 
 def test_probe_empty_url():
@@ -176,4 +203,14 @@ def test_settings_roundtrip_and_bad_file(tmp_path):
     loaded = Settings.load(path)
     assert loaded.quality_enum is Quality.AUDIO_MP3 and loaded.max_parallel == 6
     path.write_text("{not json")
+    assert Settings.load(path) == Settings()
+
+
+def test_settings_with_wrong_types_fall_back_safely(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"max_parallel": "lots", "cookies_browser": "../../evil", "quality": 5, "watch_clipboard": false}')
+    loaded = Settings.load(path)
+    assert loaded.max_parallel == 2 and loaded.cookies_browser == "" and loaded.quality == "BEST"
+    assert loaded.watch_clipboard is False
+    path.write_text("[1, 2, 3]")
     assert Settings.load(path) == Settings()

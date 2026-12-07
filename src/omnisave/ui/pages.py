@@ -163,8 +163,8 @@ class DownloadsPage(QWidget):
     def _on_text(self, text: str) -> None:
         text = text.strip()
         platform = detect_platform(text)
-        self.chip.set_platform(platform, "Link" if not text else None if platform is not Platform.OTHER else "Other site")
-        self.go.setEnabled(bool(text))
+        self.chip.set_platform(platform, "Link" if not text else None if platform is not Platform.OTHER else "Not supported")
+        self.go.setEnabled(bool(text) and platform is not Platform.OTHER)
 
     def _paste(self) -> None:
         self.set_url(QGuiApplication.clipboard().text())

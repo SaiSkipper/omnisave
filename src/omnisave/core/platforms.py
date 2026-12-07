@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from enum import Enum
+from pathlib import PurePath
 from urllib.parse import urlparse
 
 
@@ -45,6 +46,19 @@ def detect_platform(url: str) -> Platform:
         if pattern.search(host):
             return platform
     return Platform.OTHER
+
+
+# Security: the app's "Open file" button only launches these. Anything else
+# (.exe, .bat, .lnk, .html …) is shown in its folder instead of being run.
+MEDIA_EXTENSIONS = frozenset({
+    ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi",
+    ".mp3", ".m4a", ".aac", ".opus", ".ogg", ".wav", ".flac",
+    ".jpg", ".jpeg", ".png", ".webp", ".gif",
+})
+
+
+def is_media(path: str | PurePath) -> bool:
+    return PurePath(path).suffix.lower() in MEDIA_EXTENSIONS
 
 
 def looks_like_url(text: str) -> bool:

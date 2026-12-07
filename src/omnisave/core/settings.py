@@ -10,6 +10,7 @@ from pathlib import Path
 from .models import Quality
 
 APP_NAME = "OmniSave"
+BROWSERS = ("", "firefox", "edge", "chrome", "brave", "opera")
 
 
 def app_data_dir() -> Path:
@@ -40,9 +41,19 @@ class Settings:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return cls()
-        known = {f.name for f in fields(cls)}
-        settings = cls(**{k: v for k, v in data.items() if k in known})
-        settings.max_parallel = max(1, min(int(settings.max_parallel), 6))
+        if not isinstance(data, dict):
+            return cls()
+        defaults = cls()
+        settings = cls()
+        # Keep a value only if it has the same type as the default, so a hand-edited
+        # or damaged file can't crash the app or slip odd values into yt-dlp.
+        for f in fields(cls):
+            value = data.get(f.name)
+            if type(value) is type(getattr(defaults, f.name)):
+                setattr(settings, f.name, value)
+        settings.max_parallel = max(1, min(settings.max_parallel, 6))
+        if settings.cookies_browser not in BROWSERS:
+            settings.cookies_browser = ""
         return settings
 
     def save(self, path: Path) -> None:

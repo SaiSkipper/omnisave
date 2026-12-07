@@ -3,7 +3,7 @@
 from .downloader import Downloader, friendly_error
 from .history import History, HistoryEntry
 from .models import DownloadCancelled, DownloadError, DownloadResult, MediaInfo, Progress, Quality
-from .platforms import Platform, detect_platform, looks_like_url
+from .platforms import Platform, detect_platform, is_media, looks_like_url
 from .settings import Settings
 
 __all__ = [
@@ -20,5 +20,6 @@ __all__ = [
     "Settings",
     "detect_platform",
     "friendly_error",
+    "is_media",
     "looks_like_url",
 ]

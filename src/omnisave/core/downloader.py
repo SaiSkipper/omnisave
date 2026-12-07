@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from .engine import Engine, EngineError, YtDlpEngine
 from .models import DownloadCancelled, DownloadError, DownloadResult, MediaInfo, Progress, Quality
@@ -177,10 +178,22 @@ class _ErrorCollector:
 
 # --------------------------------------------------------------------- pure functions
 def _clean_url(url: str) -> str:
+    """Accept only http(s) links to the four supported platforms.
+
+    Security: yt-dlp also has a "generic" extractor that downloads files from any
+    website. Refusing other sites means OmniSave can't be used to fetch an .exe from
+    an unknown page, and file://, ftp:// and similar schemes never reach yt-dlp.
+    """
     url = url.strip()
     if not url:
         raise DownloadError("Paste a link first.")
-    return url if "://" in url else "https://" + url
+    if "://" not in url:
+        url = "https://" + url
+    if urlparse(url).scheme.lower() not in ("http", "https"):
+        raise DownloadError("Only web links (https://…) are supported.")
+    if detect_platform(url) is Platform.OTHER:
+        raise DownloadError("OmniSave supports YouTube, Instagram, TikTok and Pinterest links only.")
+    return url
 
 
 def _first_thumbnail(info: dict[str, Any]) -> str | None:
