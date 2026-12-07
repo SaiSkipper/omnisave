@@ -52,10 +52,21 @@ class Progress:
 @dataclass(frozen=True)
 class DownloadResult:
     files: list[Path] = field(default_factory=list)
+    # Instagram rejected the saved sign-in; the download went ahead signed-out.
+    session_expired: bool = False
 
 
 class DownloadError(Exception):
-    """A download failed. ``str(error)`` is a message fit to show the user."""
+    """A download failed. ``str(error)`` is a message fit to show the user.
+
+    ``needs_login``: signing in to Instagram inside OmniSave would likely fix it.
+    ``session_expired``: Instagram rejected the saved sign-in; it should be forgotten.
+    """
+
+    def __init__(self, message: str, *, needs_login: bool = False, session_expired: bool = False) -> None:
+        super().__init__(message)
+        self.needs_login = needs_login
+        self.session_expired = session_expired
 
 
 class DownloadCancelled(DownloadError):

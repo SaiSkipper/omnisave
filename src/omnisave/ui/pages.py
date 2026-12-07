@@ -28,12 +28,15 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..core import History, Platform, Quality, Settings, detect_platform
+from ..core.settings import usable_browsers
 from . import theme
 from .icons import icon
 from .widgets import DownloadCard, PlatformChip, open_path, reveal_in_folder
 
-BROWSERS = [("Don't use a login", ""), ("Firefox", "firefox"), ("Edge", "edge"), ("Chrome", "chrome"),
-            ("Brave", "brave"), ("Opera", "opera")]
+_BROWSER_NAMES = {"": "Don't use a login", "firefox": "Firefox", "edge": "Edge", "chrome": "Chrome",
+                  "brave": "Brave", "opera": "Opera"}
+# Only browsers whose login can really be read here (on Windows, just Firefox).
+BROWSERS = [(_BROWSER_NAMES[b], b) for b in usable_browsers()]
 
 
 def page_header(title: str, subtitle: str) -> QVBoxLayout:
@@ -82,7 +85,7 @@ class DownloadsPage(QWidget):
 
         self.quality = QComboBox()
         for q in Quality:
-            self.quality.addItem(q.value, q)
+            self.quality.addItem(q.value, q.name)  # the name: Qt would hand a str-based enum back as plain text
         self.quality.setCurrentIndex(list(Quality).index(settings.quality_enum))
         self.quality.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -173,7 +176,7 @@ class DownloadsPage(QWidget):
         url = self.input.text().strip()
         if not url:
             return
-        self.download_requested.emit(url, self.quality.currentData())
+        self.download_requested.emit(url, Quality[self.quality.currentData()])
         self.input.clear()
 
     # -- queue -------------------------------------------------------------
@@ -328,6 +331,8 @@ class HistoryPage(QWidget):
 # =================================================================== Settings
 class SettingsPage(QWidget):
     changed = Signal()
+    instagram_sign_in_requested = Signal()
+    instagram_sign_out_requested = Signal()
 
     def __init__(self, settings: Settings, parent: QWidget | None = None):
         super().__init__(parent)
@@ -362,17 +367,28 @@ class SettingsPage(QWidget):
         outer.addWidget(self._card("Default format", "Pre-selected next to the link box.", [], [self.quality]))
         outer.addWidget(self._card("Downloads at the same time", "More is faster on a good connection.", [], [self.parallel]))
 
-        # Login cookies
+        # Instagram account (OmniSave's own sign-in)
+        self.instagram_status = QLabel()
+        self.instagram_button = QPushButton()
+        self.instagram_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.instagram_button.clicked.connect(self._instagram_clicked)
+        outer.addWidget(self._card(
+            "Instagram account",
+            "Sign in to save posts that Instagram shows only to signed-in users. "
+            "Your password goes to Instagram only; OmniSave keeps the sign-in encrypted on this PC.",
+            [self.instagram_status], [self.instagram_button]))
+        self.set_instagram_signed_in(False)
+
+        # Login cookies from a browser (for the other sites)
         self.browser = QComboBox()
         for label, value in BROWSERS:
             self.browser.addItem(label, value)
-        self.browser.setCurrentIndex(max(0, [v for _l, v in BROWSERS].index(settings.cookies_browser)
-                                         if settings.cookies_browser in [v for _l, v in BROWSERS] else 0))
+        values = [v for _l, v in BROWSERS]
+        self.browser.setCurrentIndex(values.index(settings.cookies_browser) if settings.cookies_browser in values else 0)
         self.browser.currentIndexChanged.connect(self._save)
         outer.addWidget(self._card(
-            "Use my login from",
-            "Needed for private or login-only posts (mostly Instagram). Your login stays on this computer.\n"
-            "Firefox works best; Chrome and Edge must be closed while downloading.",
+            "Use my browser login",
+            "For login-only videos on YouTube, TikTok and Pinterest. Your login stays on this computer.",
             [], [self.browser]))
 
         self.clipboard = QCheckBox("Offer links I copy")
@@ -413,6 +429,21 @@ class SettingsPage(QWidget):
         for w in right:
             row.addWidget(w)
         return card
+
+    def set_instagram_signed_in(self, signed_in: bool) -> None:
+        self._instagram_signed_in = signed_in
+        self.instagram_status.setText("●  Signed in" if signed_in else "Not signed in")
+        self.instagram_status.setStyleSheet(f"color: {theme.SUCCESS if signed_in else theme.SUBTLE}; font-weight: 600;")
+        self.instagram_button.setText("Sign out" if signed_in else "Sign in…")
+        self.instagram_button.setObjectName("dangerButton" if signed_in else "")
+        self.instagram_button.style().unpolish(self.instagram_button)
+        self.instagram_button.style().polish(self.instagram_button)
+
+    def _instagram_clicked(self) -> None:
+        if self._instagram_signed_in:
+            self.instagram_sign_out_requested.emit()
+        else:
+            self.instagram_sign_in_requested.emit()
 
     def _pick_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Choose download folder", self.settings.download_dir)

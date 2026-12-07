@@ -22,12 +22,23 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__
-from ..core import Downloader, History, HistoryEntry, Platform, Quality, Settings, detect_platform, looks_like_url
+from ..core import (
+    Downloader,
+    DownloadError,
+    History,
+    HistoryEntry,
+    Platform,
+    Quality,
+    Settings,
+    detect_platform,
+    looks_like_url,
+)
+from ..core.session import SessionStore, default_protector
 from ..core.settings import app_data_dir
 from . import theme
 from .icons import app_icon, icon, logo
 from .pages import DownloadsPage, HistoryPage, SettingsPage
-from .widgets import DownloadCard, ThumbnailLoader, Toast
+from .widgets import DownloadCard, ThumbnailLoader, Toast, dark_title_bar
 from .workers import DownloadJob
 
 
@@ -38,6 +49,8 @@ class MainWindow(QMainWindow):
         self.settings_path = self.data_dir / "settings.json"
         self.settings = Settings.load(self.settings_path)
         self.history = History(self.data_dir / "history.db")
+        self.instagram = SessionStore(self.data_dir / "instagram.session", default_protector())
+        self.instagram_session = self.instagram.load()  # cookies.txt text, or None when signed out
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(self.settings.max_parallel)
         self.thumbs = ThumbnailLoader()
@@ -71,6 +84,9 @@ class MainWindow(QMainWindow):
         self.downloads.download_requested.connect(self.start_download)
         self.history_page.redownload_requested.connect(self._redownload)
         self.settings_page.changed.connect(self._settings_changed)
+        self.settings_page.instagram_sign_in_requested.connect(self.sign_in_to_instagram)
+        self.settings_page.instagram_sign_out_requested.connect(self._sign_out_of_instagram)
+        self.settings_page.set_instagram_signed_in(self.instagram_session is not None)
 
         paste = QAction(self)
         paste.setShortcut(QKeySequence.StandardKey.Paste)
@@ -134,7 +150,10 @@ class MainWindow(QMainWindow):
 
     # --------------------------------------------------------------- downloads
     def _make_downloader(self) -> Downloader:
-        return Downloader(cookies_from_browser=self.settings.cookies_browser or None)
+        return Downloader(
+            cookies_from_browser=self.settings.cookies_browser or None,
+            instagram_cookies=self.instagram_session,
+        )
 
     def start_download(self, url: str, quality: Quality) -> None:
         if not looks_like_url(url):
@@ -147,6 +166,7 @@ class MainWindow(QMainWindow):
         card.remove_requested.connect(lambda: self._remove(card))
         card.retry_requested.connect(lambda: self._retry(card))
         card.cancel_requested.connect(lambda: self._cancel(card))
+        card.sign_in_requested.connect(lambda: self.sign_in_to_instagram(retry=card))
         self.downloads.add_card(card)
         self._run_job(card)
         self.nav.button(0).setChecked(True)
@@ -158,8 +178,9 @@ class MainWindow(QMainWindow):
         s.started.connect(card.on_started)
         s.probed.connect(lambda info: self._on_probed(card, info))
         s.progress.connect(card.on_progress)
-        s.finished.connect(lambda result: self._on_finished(card, result))
-        s.failed.connect(lambda msg: (card.on_failed(msg), self.downloads.refresh_counts()))
+        used = self.instagram_session  # the sign-in this download was given
+        s.finished.connect(lambda result: self._on_finished(card, result, used))
+        s.failed.connect(lambda error: self._on_failed(card, error, used))
         s.cancelled.connect(lambda: (card.on_cancelled(), self.downloads.refresh_counts()))
         self.jobs[card] = job
         self.pool.start(job)
@@ -170,13 +191,56 @@ class MainWindow(QMainWindow):
         if info.thumbnail:
             self.thumbs.load(info.thumbnail, card.thumb)
 
-    def _on_finished(self, card: DownloadCard, result) -> None:
+    def _on_finished(self, card: DownloadCard, result, used_session: str | None) -> None:
         card.on_finished(result)
         self.downloads.refresh_counts()
         title = card.info.title if card.info else card.url
         self.history.add(HistoryEntry(card.url, title, detect_platform(card.url), card.quality.value,
                                       result.files, datetime.now()))
         self.toast.show_message(f"Saved  “{title[:60]}”")
+        if result.session_expired:
+            self._forget_instagram_session(used_session)
+
+    def _on_failed(self, card: DownloadCard, error: DownloadError, used_session: str | None) -> None:
+        card.on_failed(error)
+        self.downloads.refresh_counts()
+        if error.session_expired:
+            self._forget_instagram_session(used_session)
+
+    # --------------------------------------------------------------- instagram
+    def sign_in_to_instagram(self, retry: DownloadCard | None = None) -> None:
+        """Open Instagram's sign-in page; on success keep the session and retry ``retry``."""
+        from .login_dialog import InstagramLoginDialog  # Qt WebEngine is big; load it only when needed
+
+        dialog = InstagramLoginDialog(self)
+        try:
+            if not dialog.exec() or not dialog.session:
+                return
+            try:
+                self.instagram.save(dialog.session)
+            except (OSError, ValueError):
+                self.toast.show_message("Signed in for now, but the sign-in couldn't be saved for next time.")
+            self.instagram_session = dialog.session
+        finally:
+            dialog.deleteLater()
+        self.settings_page.set_instagram_signed_in(True)
+        self.toast.show_message("Signed in to Instagram")
+        if retry is not None and retry in self.jobs and not retry.is_active:
+            self._retry(retry)
+
+    def _sign_out_of_instagram(self) -> None:
+        self.instagram.clear()
+        self.instagram_session = None
+        self.settings_page.set_instagram_signed_in(False)
+        self.toast.show_message("Signed out of Instagram")
+
+    def _forget_instagram_session(self, expired: str | None) -> None:
+        if expired is None or expired != self.instagram_session:
+            return  # already forgotten, or the user has signed in again since that download started
+        self.instagram.clear()
+        self.instagram_session = None
+        self.settings_page.set_instagram_signed_in(False)
+        self.toast.show_message("Your Instagram sign-in expired. Sign in again in Settings for private posts.", 4500)
 
     def _cancel(self, card: DownloadCard) -> None:
         job = self.jobs.get(card)
@@ -244,23 +308,12 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        _dark_title_bar(self)
-
-
-def _dark_title_bar(window: QWidget) -> None:
-    """Ask Windows 10/11 for a dark title bar to match the app."""
-    if sys.platform != "win32":
-        return
-    try:
-        import ctypes
-
-        value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(int(window.winId()), 20, ctypes.byref(value), ctypes.sizeof(value))
-    except Exception:
-        pass
+        dark_title_bar(self)
 
 
 def run(argv: list[str] | None = None) -> int:
+    # Qt WebEngine (the Instagram sign-in window) needs this before the app object exists.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("OmniSave")
     app.setStyle("Fusion")

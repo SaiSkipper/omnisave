@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core import DownloadResult, MediaInfo, Platform, Progress, Quality, is_media
+from ..core import DownloadError, DownloadResult, MediaInfo, Platform, Progress, Quality, is_media
 from . import theme
 from .icons import icon
 
@@ -62,6 +62,19 @@ def reveal_in_folder(path: Path) -> None:
     else:
         folder = path if path.is_dir() else path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+
+def dark_title_bar(window: QWidget) -> None:
+    """Ask Windows 10/11 for a dark title bar to match the app."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        value = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(int(window.winId()), 20, ctypes.byref(value), ctypes.sizeof(value))
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------ small pieces
@@ -187,6 +200,7 @@ class DownloadCard(QFrame):
     remove_requested = Signal()
     retry_requested = Signal()
     cancel_requested = Signal()
+    sign_in_requested = Signal()  # sign in to Instagram, then retry
 
     def __init__(self, url: str, platform: Platform, quality: Quality, parent: QWidget | None = None):
         super().__init__(parent)
@@ -227,11 +241,20 @@ class DownloadCard(QFrame):
         self.error.setStyleSheet(f"color: {theme.DANGER};")
         self.error.hide()
 
+        self.btn_sign_in = QPushButton("Sign in to Instagram")
+        self.btn_sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_sign_in.clicked.connect(self.sign_in_requested.emit)
+        self.btn_sign_in.hide()
+        sign_in_row = QHBoxLayout()
+        sign_in_row.addWidget(self.btn_sign_in)
+        sign_in_row.addStretch()
+
         middle = QVBoxLayout()
         middle.setSpacing(8)
         middle.addWidget(self.title)
         middle.addLayout(meta)
         middle.addWidget(self.error)
+        middle.addLayout(sign_in_row)
         middle.addWidget(self.bar)
 
         self.btn_play = icon_button("play", "Open file", theme.TEXT)
@@ -277,6 +300,10 @@ class DownloadCard(QFrame):
 
     def on_progress(self, progress: Progress) -> None:
         prefix = f"{progress.item_index}/{progress.item_count}  ·  " if progress.item_count > 1 else ""
+        if progress.stage == "photos":
+            self._set_state("downloading", prefix + "Saving photo…")
+            self.bar.setRange(0, 0)
+            return
         if progress.stage == "processing":
             self._set_state("downloading", prefix + ("Converting to MP3…" if self.quality is Quality.AUDIO_MP3 else "Finishing…"))
             self.bar.setRange(0, 0)
@@ -301,16 +328,18 @@ class DownloadCard(QFrame):
         count = f"{len(result.files)} files  ·  " if len(result.files) > 1 else ""
         self._finish("done", f"{count}{human_bytes(size)}  ·  Saved", theme.SUCCESS)
 
-    def on_failed(self, message: str) -> None:
+    def on_failed(self, error: DownloadError) -> None:
         self._finish("failed", "Failed", theme.DANGER)
-        self.error.setText(message)
+        self.error.setText(str(error))
         self.error.show()
+        self.btn_sign_in.setVisible(error.needs_login)
 
     def on_cancelled(self) -> None:
         self._finish("cancelled", "Cancelled", theme.MUTED)
 
     def reset_for_retry(self) -> None:
         self.error.hide()
+        self.btn_sign_in.hide()
         self.bar.setProperty("state", "")
         self._restyle(self.bar)
         self.bar.setRange(0, 1000)

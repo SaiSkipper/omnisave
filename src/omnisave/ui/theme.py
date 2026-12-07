@@ -36,7 +36,7 @@ STYLE_SHEET = f"""
     font-size: 10pt;
     outline: none;
 }}
-QMainWindow, #root {{ background: {BG}; }}
+QMainWindow, QDialog, #root {{ background: {BG}; }}
 QToolTip {{ background: {CARD}; color: {TEXT}; border: 1px solid {BORDER}; padding: 6px 8px; border-radius: 6px; }}
 
 /* ---------- sidebar ---------- */

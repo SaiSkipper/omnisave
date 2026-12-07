@@ -20,15 +20,20 @@ one clean window: paste a link, pick a format, done.
 
 ## Features
 
-- **Four platforms, one box** — YouTube (videos, Shorts, playlists), Instagram (posts, reels, carousels),
-  TikTok and Pinterest. The site is detected as you type.
+- **Four platforms, one box** — YouTube (videos, Shorts, playlists), Instagram (reels, videos, photos,
+  carousels; stories when signed in), TikTok and Pinterest (videos and images). The site is detected as you type.
+- **Photos too** — Instagram and Pinterest photos are saved full size; a carousel's slides (photos and
+  videos) go into one folder named after the post.
 - **Formats** — best quality, 1080p, 720p, or **MP3** audio with tags.
 - **Parallel queue** — several downloads at once, live speed / ETA, cancel and retry.
 - **Thumbnails and titles** before the download starts.
 - **Clipboard pickup** — copy a link anywhere, switch to OmniSave, press Enter. Drag-and-drop works too.
 - **History** with search, "show in folder" and "download again", stored in SQLite.
-- **Login-only posts** — can reuse your browser's login (cookies stay on your computer).
-- **Helpful errors** — "This post needs you to be logged in…" instead of a stack trace.
+- **Built-in Instagram sign-in** — for posts Instagram shows only to signed-in users. You sign in on
+  Instagram's own page inside the app; OmniSave never sees your password and keeps the session encrypted.
+  If the session expires, public posts keep downloading and the app asks you to sign in again.
+- **Honest errors** — "This post isn't available — it was deleted, or it's from a private account you
+  don't follow" instead of a stack trace, with a "Sign in to Instagram" button when that would help.
 
 | History | Settings |
 |---|---|
@@ -61,7 +66,7 @@ Tagged releases (`v*`) are built automatically by GitHub Actions and attached to
 ```mermaid
 flowchart LR
     UI["Qt window<br/>(ui/)"] -- "probe(url)<br/>download(url, folder, quality)" --> D["Downloader<br/>(core/downloader.py)"]
-    D -- "extract_info(url, options)" --> E{{"Engine seam"}}
+    D -- "extract_info / download_info / save_file" --> E{{"Engine seam"}}
     E --> Y["YtDlpEngine<br/>(real sites)"]
     E -.-> F["FakeEngine<br/>(tests)"]
     UI --> H[("History<br/>SQLite")]
@@ -71,8 +76,10 @@ flowchart LR
 - **`core/` knows nothing about the UI.** The window talks to one class, `Downloader`, through two calls:
   `probe()` and `download()`. Format strings, playlist folders, progress maths, cancelling and turning
   cryptic errors into readable ones all live behind those two calls.
-- **The network sits behind a seam.** `Downloader` only calls `Engine.extract_info()`. The app plugs in
-  yt-dlp; the tests plug in a fake, so all 26 tests run in under a second without the internet.
+- **The network sits behind a seam.** `Downloader` only calls the three methods of `Engine`. The app
+  plugs in yt-dlp; the tests plug in a fake, so the core tests run in under a second without the internet.
+- **Each Instagram post is read once.** OmniSave reads the post, saves its photos itself and hands its
+  videos back to yt-dlp to download from what was already read, so the site is asked only once.
 - **The window never freezes.** Each download is a `QRunnable` on a thread pool. Progress comes back
   through Qt signals (throttled to ~8 updates/s), so widgets are only touched on the UI thread.
 
@@ -81,19 +88,21 @@ src/omnisave/
 ├── core/            # pure Python, no Qt — usable from scripts too
 │   ├── downloader.py   # probe() / download(): the heart of the app
 │   ├── engine.py       # seam to yt-dlp
+│   ├── session.py      # Instagram sign-in session, encrypted on disk
 │   ├── platforms.py    # which site is this link from?
 │   ├── history.py      # SQLite store
 │   ├── settings.py     # JSON settings
 │   └── models.py       # dataclasses: MediaInfo, Progress, Quality…
-└── ui/              # PySide6 window, pages, cards, theme, icons
-tests/               # pytest, runs offline
+└── ui/              # PySide6 window, pages, cards, theme, icons, Instagram sign-in window
+tests/               # pytest, runs offline (test_live.py checks the real sites on request)
 ```
 
 ## Tests
 
 ```bash
-pytest          # 26 tests, offline
-ruff check .    # lint
+pytest                                   # offline
+OMNISAVE_LIVE=1 pytest tests/test_live.py   # against the real sites (needs the internet)
+ruff check .                             # lint
 ```
 
 ## Roadmap

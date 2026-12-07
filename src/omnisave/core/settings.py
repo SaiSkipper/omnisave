@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -11,6 +12,16 @@ from .models import Quality
 
 APP_NAME = "OmniSave"
 BROWSERS = ("", "firefox", "edge", "chrome", "brave", "opera")
+# On Windows yt-dlp can't read these browsers' logins: they lock the cookie file while
+# running and use an encryption yt-dlp can't open (yt-dlp issue #10927).
+CHROMIUM_BROWSERS = ("edge", "chrome", "brave", "opera")
+
+
+def usable_browsers() -> tuple[str, ...]:
+    """Browsers whose login OmniSave can actually use on this system."""
+    if sys.platform == "win32":
+        return tuple(b for b in BROWSERS if b not in CHROMIUM_BROWSERS)
+    return BROWSERS
 
 
 def app_data_dir() -> Path:
@@ -52,7 +63,7 @@ class Settings:
             if type(value) is type(getattr(defaults, f.name)):
                 setattr(settings, f.name, value)
         settings.max_parallel = max(1, min(settings.max_parallel, 6))
-        if settings.cookies_browser not in BROWSERS:
+        if settings.cookies_browser not in usable_browsers():
             settings.cookies_browser = ""
         return settings
 

@@ -18,7 +18,7 @@ class JobSignals(QObject):
     probed = Signal(object)  # MediaInfo
     progress = Signal(object)  # Progress
     finished = Signal(object)  # DownloadResult
-    failed = Signal(str)
+    failed = Signal(object)  # DownloadError (message, needs_login, session_expired)
     cancelled = Signal()
 
 
@@ -59,9 +59,9 @@ class DownloadJob(QRunnable):
         except DownloadCancelled:
             self.signals.cancelled.emit()
         except DownloadError as exc:
-            self.signals.failed.emit(str(exc))
+            self.signals.failed.emit(exc)
         except Exception as exc:  # never let a worker crash the app
-            self.signals.failed.emit(f"Unexpected error: {exc}")
+            self.signals.failed.emit(DownloadError(f"Unexpected error: {exc}"))
         else:
             self.signals.finished.emit(result)
 

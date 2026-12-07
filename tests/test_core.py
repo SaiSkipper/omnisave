@@ -39,15 +39,23 @@ class FakeEngine:
         if self.error:
             raise EngineError(self.error)
         if download:
-            for message in self.log_errors:
-                options["logger"].error(message)
-            for event in self.progress:
-                for hook in options["progress_hooks"]:
-                    hook(event)
-            for name in self.files:
-                for hook in options["post_hooks"]:
-                    hook(str(Path(options["paths"]["home"]) / name))
+            self._play(options)
         return self.info
+
+    def download_info(self, info, options):
+        self.calls.append(("<info>", options, True))
+        self._play(options)
+        return info
+
+    def _play(self, options):
+        for message in self.log_errors:
+            options["logger"].error(message)
+        for event in self.progress:
+            for hook in options["progress_hooks"]:
+                hook(event)
+        for name in self.files:
+            for hook in options["post_hooks"]:
+                hook(str(Path(options["paths"]["home"]) / name))
 
 
 # ------------------------------------------------------------------ platforms
@@ -170,7 +178,7 @@ def test_cancel_stops_download(tmp_path):
 
 def test_engine_error_becomes_friendly_message(tmp_path):
     engine = FakeEngine(error="ERROR: [Instagram] abc: Requested content is not available, rate-limit reached or login required")
-    with pytest.raises(DownloadError, match="logged in.*Instagram"):
+    with pytest.raises(DownloadError, match="sign in to see this"):
         Downloader(engine).download("https://www.instagram.com/p/abc/", tmp_path)
 
 

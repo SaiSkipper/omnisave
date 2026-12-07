@@ -14,7 +14,7 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")  # the offscreen backend doesn't find fonts itself
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from omnisave.core import Quality, Settings  # noqa: E402
@@ -24,6 +24,7 @@ from omnisave.ui.main_window import MainWindow  # noqa: E402
 OUT = Path(__file__).resolve().parents[1] / "docs"
 OUT.mkdir(exist_ok=True)
 
+QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)  # as in the app (Instagram sign-in)
 app = QApplication(sys.argv)
 app.setStyle("Fusion")
 app.setStyleSheet(theme.STYLE_SHEET)
@@ -36,7 +37,7 @@ win.show()
 downloads = [
     ("https://www.pinterest.com/pin/664281013778109217/", Quality.BEST),
     ("https://www.youtube.com/watch?v=jNQXAC9IVRw", Quality.AUDIO_MP3),
-    ("https://www.instagram.com/reel/C2Rjx0tO5Ej/", Quality.BEST),
+    ("https://www.instagram.com/reel/DggJ6HXJodo/", Quality.BEST),
     ("https://www.youtube.com/watch?v=aqz-KE-bpKQ", Quality.P1080),
 ]
 for url, q in downloads:
@@ -65,6 +66,8 @@ def tick() -> None:
         win._go_to(1)
         win.grab().save(str(OUT / "history.png"))
         win._go_to(2)
+        # Show the usual folder, not this temp folder (it would put the user's name in the README).
+        win.settings_page.folder_label.setText(r"C:\Users\you\Downloads\OmniSave")
         win.grab().save(str(OUT / "settings.png"))
         for c in cards:
             print(c.state, c.title.text()[:50], c.status.text())
