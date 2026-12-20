@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("PySide6.QtWebEngineWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QUrl  # noqa: E402
 from PySide6.QtNetwork import QNetworkCookie  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
@@ -17,6 +17,16 @@ from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 def app():
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _delete_windows_after_each_test():
+    # deleteLater() only marks a window; the deleting happens in the event loop, which these tests
+    # don't run. Web views left alive until Python exits make it crash (exit code 139) or hang.
+    yield
+    if QApplication.instance() is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        QCoreApplication.processEvents()
 
 
 def _cookie(domain, name, value):
