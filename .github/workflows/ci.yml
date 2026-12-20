@@ -16,12 +16,22 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      # The runner can't give Chromium's sandbox what it needs; this is for the test machine only.
+      QTWEBENGINE_DISABLE_SANDBOX: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      # The tests only touch core/, so the Qt wheels aren't needed here.
-      - run: pip install yt-dlp pytest ruff
+      - name: Qt system libraries
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libgbm1 libxkbcommon0 libxkbcommon-x11-0
+          libfontconfig1 libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxshmfence1
+          libxkbfile1 libasound2t64 fonts-dejavu-core
+      # The whole app, Qt included, so the window tests run too (not only core/).
+      - run: pip install -e . pytest ruff
       - run: ruff check .
-      - run: pytest -q
+      - run: pytest -q -rs
