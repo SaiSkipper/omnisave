@@ -18,7 +18,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python scripts/build_exe.py
       - run: Compress-Archive -Path dist/OmniSave -DestinationPath OmniSave-windows.zip
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: OmniSave-windows.zip
           generate_release_notes: true
