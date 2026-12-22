@@ -17,6 +17,7 @@ from omnisave.core import (
     friendly_error,
     looks_like_url,
 )
+from omnisave.core.downloader import explain_error
 from omnisave.core.engine import EngineError
 
 
@@ -318,3 +319,11 @@ def test_the_download_folder_follows_a_moved_downloads_folder(monkeypatch):
     assert settings.default_download_dir() == Path("D:\\Stuff/OmniSave")
     monkeypatch.setattr(winreg, "QueryValueEx", lambda key, name: ("%NO_SUCH_VARIABLE%\\Downloads", 1))
     assert settings.default_download_dir() == Path.home() / "Downloads" / "OmniSave"
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+def test_a_bot_check_says_to_wait(apostrophe):
+    raw = f"ERROR: [youtube] aqz-KE-bpKQ: Sign in to confirm you{apostrophe}re not a bot. Use --cookies-from-browser"
+    message = str(explain_error(raw, Platform.YOUTUBE))
+    assert message.startswith("YouTube thinks too many requests") and "Wait a few minutes" in message
+    assert "signed in" in str(explain_error("ERROR: [youtube] x: Sign in to confirm your age.", Platform.YOUTUBE))

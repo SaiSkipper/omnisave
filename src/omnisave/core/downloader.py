@@ -435,6 +435,11 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
     (("unsupported url",), "This link isn't supported. Copy the link of a single post, video or playlist."),
     (("there is no video in this post",), "This post has no video or photo that OmniSave can save."),
     (("requested format is not available",), "This item isn't available in that format. Try “Best video”."),
+    (  # YouTube's answer to many requests in a row, for videos that are open to everyone
+        ("not a bot",),
+        "{Site} thinks too many requests came from your connection. Wait a few minutes and try again. "
+        "If it keeps happening, pick Firefox in Settings to use your login there.",
+    ),
     (
         ("sign in to confirm", "confirm your age", "age-restricted", "login required", "log in", "cookies", "private"),
         "{Site} wants you to be signed in for this. Pick Firefox in Settings to use your login there, then try again.",
