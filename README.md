@@ -46,20 +46,21 @@ one clean window: paste a link, pick a format, done.
 
 You need **Python 3.10+** and **FFmpeg** (for HD video and MP3).
 
-```bash
+```powershell
 winget install ffmpeg            # Windows; use brew/apt on macOS/Linux
 git clone https://github.com/SaiSkipper/omnisave.git
 cd omnisave
 python -m venv .venv
-.venv\Scripts\activate           # macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev]"
-python -m omnisave
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m omnisave
 ```
+
+On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
 Build a standalone `OmniSave.exe` (no Python needed on the target PC):
 
-```bash
-python scripts/build_exe.py      # result: dist/OmniSave/OmniSave.exe
+```powershell
+.venv\Scripts\python scripts/build_exe.py      # result: dist/OmniSave/OmniSave.exe
 ```
 
 Tagged releases (`v*`) are built automatically by GitHub Actions and attached to the release.
@@ -102,10 +103,11 @@ tests/               # pytest, runs offline (test_live.py checks the real sites 
 
 ## Tests
 
-```bash
-pytest                                   # offline
-OMNISAVE_LIVE=1 pytest tests/test_live.py   # against the real sites (needs the internet)
-ruff check .                             # lint
+```powershell
+.venv\Scripts\python -m pytest            # offline
+.venv\Scripts\python -m ruff check .      # lint
+$env:OMNISAVE_LIVE = "1"                  # against the real sites (needs the internet)
+.venv\Scripts\python -m pytest tests/test_live.py
 ```
 
 ## Roadmap
