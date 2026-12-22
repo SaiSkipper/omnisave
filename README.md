@@ -24,7 +24,10 @@ one clean window: paste a link, pick a format, done.
   carousels; stories when signed in), TikTok and Pinterest (videos and images). The site is detected as you type.
 - **Photos too** — Instagram and Pinterest photos are saved full size; a carousel's slides (photos and
   videos) go into one folder named after the post.
-- **Formats** — best quality, 1080p, 720p, or **MP3** audio with tags.
+- **Formats** — best quality, 1080p, 720p, or **MP3** audio with tags. 1080p is the shorter side, so an
+  upright reel is saved as 1080 x 1920.
+- **Playlists on purpose** — a video link copied while a playlist or mix is playing saves that one video.
+  Paste the playlist's own link (`youtube.com/playlist?list=…`) to save all of it.
 - **Parallel queue** — several downloads at once, live speed / ETA, cancel and retry.
 - **Thumbnails and titles** before the download starts.
 - **Clipboard pickup** — copy a link anywhere, switch to OmniSave, press Enter. Drag-and-drop works too.

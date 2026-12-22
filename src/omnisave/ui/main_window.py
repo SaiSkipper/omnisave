@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -48,7 +49,10 @@ class MainWindow(QMainWindow):
         self.data_dir = data_dir or app_data_dir()
         self.settings_path = self.data_dir / "settings.json"
         self.settings = Settings.load(self.settings_path)
-        self.history = History(self.data_dir / "history.db")
+        try:
+            self.history = History(self.data_dir / "history.db")
+        except (sqlite3.Error, OSError):  # locked, or the folder isn't writable: downloads still work
+            self.history = History(":memory:")
         self.instagram = SessionStore(self.data_dir / "instagram.session", default_protector())
         self.instagram_session = self.instagram.load()  # cookies.txt text, or None when signed out
         self.pool = QThreadPool(self)
@@ -162,7 +166,11 @@ class MainWindow(QMainWindow):
         if detect_platform(url) is Platform.OTHER:
             self.toast.show_message("Only YouTube, Instagram, TikTok and Pinterest links are supported.")
             return
-        card = DownloadCard(url if "://" in url else "https://" + url, detect_platform(url), quality)
+        url = url if "://" in url else "https://" + url
+        if any(c.is_active and c.url == url and c.quality is quality for c in self.downloads.cards()):
+            self.toast.show_message("That link is already downloading.")  # twice at once, the two would clash
+            return
+        card = DownloadCard(url, detect_platform(url), quality)
         card.remove_requested.connect(lambda: self._remove(card))
         card.retry_requested.connect(lambda: self._retry(card))
         card.cancel_requested.connect(lambda: self._cancel(card))
@@ -195,8 +203,11 @@ class MainWindow(QMainWindow):
         card.on_finished(result)
         self.downloads.refresh_counts()
         title = card.info.title if card.info else card.url
-        self.history.add(HistoryEntry(card.url, title, detect_platform(card.url), card.quality.value,
-                                      result.files, datetime.now()))
+        try:
+            self.history.add(HistoryEntry(card.url, title, detect_platform(card.url), card.quality.value,
+                                          result.files, datetime.now()))
+        except sqlite3.Error:  # disk full, database locked: the file itself is saved
+            pass
         self.toast.show_message(f"Saved  “{title[:60]}”")
         if result.session_expired:
             self._forget_instagram_session(used_session)
@@ -265,7 +276,10 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- settings
     def _settings_changed(self) -> None:
-        self.settings.save(self.settings_path)
+        try:
+            self.settings.save(self.settings_path)
+        except OSError as exc:
+            self.toast.show_message(f"Your settings couldn't be saved: {exc.strerror or exc}")
         self.pool.setMaxThreadCount(self.settings.max_parallel)
 
     # ------------------------------------------------------- clipboard & drops

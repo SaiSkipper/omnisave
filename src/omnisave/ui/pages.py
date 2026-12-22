@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -198,9 +199,7 @@ class DownloadsPage(QWidget):
     def clear_finished(self) -> None:
         for card in self.cards():
             if not card.is_active:
-                self.list.removeWidget(card)
-                card.deleteLater()
-        self.refresh_counts()
+                card.remove_requested.emit()  # the window also forgets the card's job
 
     def refresh_counts(self) -> None:
         cards = [c for c in self.cards() if not c.isHidden()]
@@ -233,6 +232,7 @@ class DownloadsPage(QWidget):
 # =================================================================== History
 class HistoryPage(QWidget):
     redownload_requested = Signal(str)
+    MAX_ROWS = 200  # each row has buttons, so thousands would be slow; the search looks through all of them
 
     def __init__(self, history: History, parent: QWidget | None = None):
         super().__init__(parent)
@@ -285,7 +285,8 @@ class HistoryPage(QWidget):
 
     def _visible(self):
         needle = self.search.text().strip().lower()
-        return [e for e in self.entries if needle in e.title.lower() or needle in e.platform.value.lower()]
+        found = [e for e in self.entries if needle in e.title.lower() or needle in e.platform.value.lower()]
+        return found[:self.MAX_ROWS]
 
     def _fill(self) -> None:
         rows = self._visible()
@@ -324,8 +325,11 @@ class HistoryPage(QWidget):
             open_path(rows[row].files[0])
 
     def _clear(self) -> None:
-        self.history.clear()
-        self.reload()
+        answer = QMessageBox.question(self, "Clear history",
+                                      "Forget everything in this list? The files you downloaded stay where they are.")
+        if answer == QMessageBox.StandardButton.Yes:
+            self.history.clear()
+            self.reload()
 
 
 # =================================================================== Settings
@@ -345,6 +349,7 @@ class SettingsPage(QWidget):
         # Save location
         self.folder_label = QLabel(settings.download_dir)
         self.folder_label.setObjectName("muted")
+        self.folder_label.setTextFormat(Qt.TextFormat.PlainText)
         change = QPushButton("Change…")
         change.setCursor(Qt.CursorShape.PointingHandCursor)
         change.clicked.connect(self._pick_folder)

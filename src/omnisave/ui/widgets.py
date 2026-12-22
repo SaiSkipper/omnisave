@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSize, Qt, QTimer, QUrl, Signal
@@ -58,7 +60,8 @@ def open_path(path: Path) -> None:
 
 def reveal_in_folder(path: Path) -> None:
     if sys.platform == "win32" and path.is_file():
-        subprocess.Popen(["explorer", "/select,", str(path)])  # list form: no shell, no injection
+        explorer = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+        subprocess.Popen([str(explorer), "/select,", str(path)])  # list form: no shell, no injection
     else:
         folder = path if path.is_dir() else path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
@@ -216,7 +219,7 @@ class DownloadCard(QFrame):
         self.title = QLabel(url)
         self.title.setObjectName("cardTitle")
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.title.setToolTip(url)
+        self._set_tooltip(url)
 
         self.chip = PlatformChip(platform)
         self.quality_label = QLabel(quality.value)
@@ -240,6 +243,10 @@ class DownloadCard(QFrame):
         self.error.setWordWrap(True)
         self.error.setStyleSheet(f"color: {theme.DANGER};")
         self.error.hide()
+        # Titles, names and errors come from the site. As "rich text" a title like <img src=...> would
+        # make Qt open that path, so they are always shown letter for letter.
+        for label in (self.title, self.quality_label, self.status, self.error):
+            label.setTextFormat(Qt.TextFormat.PlainText)
 
         self.btn_sign_in = QPushButton("Sign in to Instagram")
         self.btn_sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -294,7 +301,7 @@ class DownloadCard(QFrame):
         self.info = info
         title = info.title if not info.is_collection else f"{info.title}  ·  {info.entry_count} items"
         self.title.setText(title)
-        self.title.setToolTip(f"{title}\n{self.url}")
+        self._set_tooltip(title, self.url)
         if info.uploader:
             self.quality_label.setText(f"{info.uploader}  ·  {self.quality.value}")
 
@@ -348,6 +355,10 @@ class DownloadCard(QFrame):
         self.status.setStyleSheet("")
 
     # -- helpers ----------------------------------------------------------
+    def _set_tooltip(self, *lines: str) -> None:
+        # A tooltip has no plain-text mode, so the text is escaped.
+        self.title.setToolTip("<p>" + "<br>".join(escape(line) for line in lines) + "</p>")
+
     def _finish(self, state: str, text: str, color: str) -> None:
         self._set_state(state, text)
         self.status.setStyleSheet(f"color: {color}; font-weight: 600;")
@@ -383,6 +394,7 @@ class Toast(QLabel):
     def __init__(self, parent: QWidget):
         super().__init__(parent)
         self.setObjectName("toast")
+        self.setTextFormat(Qt.TextFormat.PlainText)  # it shows titles that come from the sites
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._effect = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._effect)

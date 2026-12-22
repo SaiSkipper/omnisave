@@ -27,11 +27,14 @@ from .session import has_instagram_login
 
 ProgressCallback = Callable[[Progress], None]
 
-_FORMATS: dict[Quality, str] = {
-    Quality.BEST: "bv*+ba/b",
-    Quality.P1080: "bv*[height<=1080]+ba/b[height<=1080]/b",
-    Quality.P720: "bv*[height<=720]+ba/b[height<=720]/b",
-    Quality.AUDIO_MP3: "ba/b",
+# "1080p" is the shorter side of the picture, so an upright 1080 x 1920 reel counts as 1080p. yt-dlp's
+# "res" sorting measures it that way: the best one up to the limit, else the smallest one above it.
+# (A filter such as height<=1080 would save that reel as 608 x 1080.)
+_FORMATS: dict[Quality, dict[str, Any]] = {
+    Quality.BEST: {"format": "bv*+ba/b"},
+    Quality.P1080: {"format": "bv*+ba/b", "format_sort": ["lang", "res:1080"]},
+    Quality.P720: {"format": "bv*+ba/b", "format_sort": ["lang", "res:720"]},
+    Quality.AUDIO_MP3: {"format": "ba/b"},
 }
 
 # "<title> [<id>].<ext>"; items of a playlist or carousel go into a sub-folder named after it.
@@ -115,7 +118,10 @@ class Downloader:
         """
         url = _clean_url(url)
         folder = Path(folder)
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # an unplugged drive, no permission
+            raise DownloadError(f"Can't save to {folder} ({exc.strerror or exc}). Pick another folder in Settings.") from exc
         files: list[Path] = []
         log = _Log()
 
@@ -133,8 +139,7 @@ class Downloader:
 
         def options() -> dict[str, Any]:
             # Built fresh for every yt-dlp run: the in-memory cookie buffer is used up by each run.
-            opts = self._options(url, log) | {
-                "format": _FORMATS[quality],
+            opts = self._options(url, log) | _FORMATS[quality] | {
                 "paths": {"home": str(folder)},
                 "outtmpl": {"default": _TEMPLATE},
                 "match_filter": _name_folder,  # runs on each video just before yt-dlp names its file
@@ -203,6 +208,9 @@ class Downloader:
             "no_warnings": True,
             "noprogress": True,
             "logger": log,  # keeps the console clean and remembers errors and warnings
+            # A video link copied while a playlist or an endless YouTube mix plays carries that list along.
+            # It means the video; the list has its own link (youtube.com/playlist?list=...).
+            "noplaylist": True,
         }
         if platform in _PHOTO_SITES:
             options["ignore_no_formats_error"] = True  # photo posts have no video formats; handled above
@@ -303,7 +311,10 @@ def _clean_url(url: str) -> str:
         raise DownloadError("Paste a link first.")
     if "://" not in url:
         url = "https://" + url
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        raise DownloadError("That doesn't look like a link.") from None
     if parsed.scheme.lower() not in ("http", "https"):
         raise DownloadError("Only web links (https://…) are supported.")
     platform = detect_platform(url)
@@ -347,10 +358,17 @@ def _folder_for(item: dict[str, Any]) -> str | None:
     return "_" + name if _RESERVED_NAME.match(name) else name
 
 
-def _name_folder(info: dict[str, Any], *, incomplete: bool = False) -> None:
-    """yt-dlp ``match_filter``: sets the sub-folder of each video. Never skips anything."""
-    if not incomplete:
-        info[_FOLDER] = _folder_for(info)
+def _name_folder(info: dict[str, Any], *, incomplete: bool = False) -> str | None:
+    """yt-dlp ``match_filter``: sets the sub-folder of each video.
+
+    Skips only what yt-dlp's "generic" extractor found: a link that started at a supported site
+    but was redirected to a file on some other one.
+    """
+    if incomplete:
+        return None
+    if info.get("extractor_key") == "Generic":
+        return "This link leads to a site OmniSave doesn't support"
+    info[_FOLDER] = _folder_for(info)
     return None
 
 
@@ -421,8 +439,9 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
         ("sign in to confirm", "confirm your age", "age-restricted", "login required", "log in", "cookies", "private"),
         "{Site} wants you to be signed in for this. Pick Firefox in Settings to use your login there, then try again.",
     ),
-    (("video unavailable", "has been removed", "not available", "404"), "This content is unavailable — it may be deleted or blocked in your region."),
-    (("ffmpeg",), "FFmpeg is missing. Install it (winget install ffmpeg) and restart OmniSave."),
+    (("http error 403",), "{Site} refused the download. Wait a few minutes and try again; if it keeps happening, update yt-dlp."),
+    (("video unavailable", "has been removed", "not available", "http error 404"), "This content is unavailable — it may be deleted or blocked in your region."),
+    (("ffmpeg is not installed", "ffmpeg not found", "ffmpeg-location"), "FFmpeg is missing. Install it (winget install ffmpeg) and restart OmniSave."),
     (("getaddrinfo", "timed out", "connection", "network"), "Couldn't reach {site}. Check your internet connection and try again."),
 ]
 
@@ -460,6 +479,8 @@ def explain_error(raw: str, platform: Platform = Platform.OTHER, *, signed_in: b
             return DownloadError("Instagram asked you to sign in again. Sign in again to continue.", needs_login=True)
         return DownloadError("Instagram needs you to sign in to see this. Sign in to Instagram and try again.", needs_login=True)
 
+    # "[TikTok] 7404123: ..." - the number is the post's, not an error code, so it isn't searched.
+    lowered = re.sub(r"^\[[^\]]+\]\s*[\w-]+:\s*", "", lowered)
     for needles, hint in _HINTS:
         if any(n in lowered for n in needles):
             return DownloadError(hint.format(site=site, Site=site[0].upper() + site[1:]))

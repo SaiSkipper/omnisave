@@ -26,9 +26,20 @@ _HOST_PATTERNS: dict[Platform, re.Pattern[str]] = {
     Platform.YOUTUBE: re.compile(r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$"),
     Platform.INSTAGRAM: re.compile(r"(^|\.)(instagram\.com|instagr\.am)$"),
     Platform.TIKTOK: re.compile(r"(^|\.)tiktok\.com$"),
-    # Pinterest has country domains (pinterest.co.uk, pinterest.fr ...) and the pin.it short links.
-    Platform.PINTEREST: re.compile(r"(^|\.)(pinterest\.[a-z.]{2,6}|pin\.it)$"),
+    # Pinterest has country domains and the pin.it short links. The domains are listed one by one (as
+    # yt-dlp does): a loose "pinterest.*" would let pinterest.zip or pinterest.ab.io through.
+    Platform.PINTEREST: re.compile(
+        r"(^|\.)(pinterest\.(com|fr|de|ch|jp|cl|ca|it|co\.uk|nz|ru|com\.au|at|pt|co\.kr|es|com\.mx|dk|ph|th|com\.uy|co|nl"
+        r"|info|kr|ie|vn|com\.vn|ec|mx|in|pe|co\.at|hu|co\.in|co\.nz|id|com\.ec|com\.py|tw|be|uk|com\.bo|com\.pe)|pin\.it)$"
+    ),
 }
+
+
+def _host(text: str) -> str:
+    try:
+        return (urlparse(text).hostname or "").lower()
+    except ValueError:  # "https://[abc" isn't an address at all
+        return ""
 
 
 def detect_platform(url: str) -> Platform:
@@ -41,7 +52,7 @@ def detect_platform(url: str) -> Platform:
         return Platform.OTHER
     if "://" not in text:
         text = "https://" + text
-    host = (urlparse(text).hostname or "").lower()
+    host = _host(text)
     for platform, pattern in _HOST_PATTERNS.items():
         if pattern.search(host):
             return platform
@@ -66,5 +77,5 @@ def looks_like_url(text: str) -> bool:
     text = text.strip()
     if not text or any(ch.isspace() for ch in text):
         return False
-    parsed = urlparse(text if "://" in text else "https://" + text)
-    return parsed.scheme in {"http", "https"} and "." in (parsed.hostname or "")
+    text = text if "://" in text else "https://" + text
+    return text.lower().startswith(("http://", "https://")) and "." in _host(text)

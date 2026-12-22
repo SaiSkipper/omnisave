@@ -156,11 +156,56 @@ def test_audio_quality_converts_to_mp3(tmp_path):
     assert "merge_output_format" not in options
 
 
-def test_video_quality_limits_height(tmp_path):
+def _picked(quality, sizes, tmp_path):
+    """Which of these picture sizes yt-dlp itself would save, without the internet."""
+    yt_dlp = pytest.importorskip("yt_dlp")
     engine = FakeEngine()
-    Downloader(engine).download("https://youtu.be/x", tmp_path, Quality.P720)
-    assert "height<=720" in engine.calls[0][1]["format"]
-    assert engine.calls[0][1]["merge_output_format"] == "mp4"
+    Downloader(engine).download("https://youtu.be/x", tmp_path, quality)
+    options = engine.calls[0][1]
+    assert options["merge_output_format"] == "mp4"
+    formats = [{"format_id": f"{w}x{h}", "url": "https://example.com/v", "ext": "mp4", "width": w, "height": h,
+                "tbr": w * h / 1000, "vcodec": "avc1", "acodec": "mp4a"} for w, h in sizes]
+    video = {"id": "x", "title": "t", "formats": formats, "extractor": "t", "extractor_key": "T"}
+    choice = {k: options[k] for k in ("format", "format_sort") if k in options}
+    with yt_dlp.YoutubeDL({"quiet": True, "simulate": True, **choice}) as ydl:
+        return ydl.process_video_result(video, download=False)["format_id"]
+
+
+@pytest.mark.parametrize(
+    ("quality", "sizes", "expected"),
+    [
+        (Quality.P1080, [(640, 360), (1280, 720), (1920, 1080), (3840, 2160)], "1920x1080"),
+        (Quality.P720, [(640, 360), (1280, 720), (1920, 1080), (3840, 2160)], "1280x720"),
+        (Quality.BEST, [(640, 360), (1280, 720), (1920, 1080), (3840, 2160)], "3840x2160"),
+        # upright videos: the shorter side is what counts
+        (Quality.P1080, [(360, 640), (608, 1080), (720, 1280), (1080, 1920), (2160, 3840)], "1080x1920"),
+        (Quality.P720, [(406, 720), (576, 1024), (720, 1280), (1080, 1920)], "720x1280"),
+        # nothing that small: the nearest one, not an error
+        (Quality.P720, [(3840, 2160), (1920, 1080)], "1920x1080"),
+    ],
+)
+def test_the_saved_picture_size(quality, sizes, expected, tmp_path):
+    assert _picked(quality, sizes, tmp_path) == expected
+
+
+def test_a_video_link_from_a_playlist_means_the_video(tmp_path):
+    engine = FakeEngine()
+    Downloader(engine).download("https://www.youtube.com/watch?v=x&list=RDx&start_radio=1", tmp_path)
+    assert engine.calls[0][1]["noplaylist"] is True
+
+
+def test_a_redirect_to_another_site_is_not_downloaded(tmp_path):
+    engine = FakeEngine()
+    Downloader(engine).download("https://youtu.be/x", tmp_path)
+    check = engine.calls[0][1]["match_filter"]
+    assert "doesn't support" in check({"extractor_key": "Generic", "title": "setup.exe"}, incomplete=False)
+    assert check({"extractor_key": "Youtube", "title": "clip"}, incomplete=False) is None
+
+
+def test_a_folder_that_cannot_be_made_is_explained(tmp_path):
+    (tmp_path / "file").write_text("not a folder")
+    with pytest.raises(DownloadError, match="Pick another folder"):
+        Downloader(FakeEngine()).download("https://youtu.be/x", tmp_path / "file" / "videos")
 
 
 def test_cookies_browser_is_passed_through(tmp_path):
@@ -222,3 +267,54 @@ def test_settings_with_wrong_types_fall_back_safely(tmp_path):
     assert loaded.watch_clipboard is False
     path.write_text("[1, 2, 3]")
     assert Settings.load(path) == Settings()
+
+
+@pytest.mark.parametrize("url", ["https://[abc", "http://[::1", "[", "https://pinterest.zip/x", "https://pinterest.ab.io/x.exe"])
+def test_odd_and_lookalike_links_are_refused(url):
+    assert detect_platform(url) is Platform.OTHER
+    assert not looks_like_url("https://[abc")
+    with pytest.raises(DownloadError):
+        Downloader(FakeEngine()).probe(url)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("ERROR: [TikTok] 7404123412341234123: Unable to extract webpage", "Unable to extract webpage"),
+        ("ERROR: unable to download video data: HTTP Error 404: Not Found", "This content is unavailable"),
+        ("ERROR: unable to download video data: HTTP Error 403: Forbidden", "update yt-dlp"),
+        ("ERROR: Postprocessing: ffmpeg exited with code 1", "ffmpeg exited"),
+        ("ERROR: Postprocessing: ffprobe and ffmpeg not found. Please install", "FFmpeg is missing"),
+    ],
+)
+def test_errors_are_not_mistaken_for_others(raw, expected):
+    assert expected in friendly_error(raw)
+
+
+def test_a_damaged_history_is_set_aside(tmp_path):
+    path = tmp_path / "history.db"
+    path.write_bytes(b"not a database" * 100)
+    history = History(path)
+    history.add(HistoryEntry("u", "New", Platform.TIKTOK, "Best video", [], datetime(2026, 1, 1)))
+    assert [e.title for e in history.recent()] == ["New"]
+    history.close()
+    assert (tmp_path / "history.db.bad").read_bytes().startswith(b"not a database")
+
+
+def test_one_odd_history_row_does_not_hide_the_others(tmp_path):
+    history = History(":memory:")
+    history.add(HistoryEntry("u1", "Good", Platform.TIKTOK, "Best video", [], datetime(2026, 1, 1)))
+    history._db.execute("INSERT INTO downloads (url, title, platform, quality, files, finished_at) "
+                        "VALUES ('u2', 'Bad', 'MySpace', 'Best video', '[]', '2026-01-01T00:00:00')")
+    assert [e.title for e in history.recent()] == ["Good"]
+
+
+def test_the_download_folder_follows_a_moved_downloads_folder(monkeypatch):
+    winreg = pytest.importorskip("winreg")
+    from omnisave.core import settings
+
+    monkeypatch.setattr(settings.sys, "platform", "win32")
+    monkeypatch.setattr(winreg, "QueryValueEx", lambda key, name: ("D:\\Stuff", 1))
+    assert settings.default_download_dir() == Path("D:\\Stuff/OmniSave")
+    monkeypatch.setattr(winreg, "QueryValueEx", lambda key, name: ("%NO_SUCH_VARIABLE%\\Downloads", 1))
+    assert settings.default_download_dir() == Path.home() / "Downloads" / "OmniSave"

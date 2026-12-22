@@ -29,8 +29,25 @@ def app_data_dir() -> Path:
     return Path(base) / APP_NAME
 
 
+def _downloads_folder() -> Path:
+    """The user's Downloads folder, also when they have moved it to another drive."""
+    if sys.platform == "win32":
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+                value, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+            folder = Path(os.path.expandvars(value))
+            if folder.is_absolute() and "%" not in str(folder):
+                return folder
+        except (OSError, TypeError):
+            pass
+    return Path.home() / "Downloads"
+
+
 def default_download_dir() -> Path:
-    return Path.home() / "Downloads" / APP_NAME
+    return _downloads_folder() / APP_NAME
 
 
 @dataclass
@@ -70,4 +87,6 @@ class Settings:
     def save(self, path: Path) -> None:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        temp = path.with_suffix(".tmp")  # written aside first, so a crash can't leave half a file
+        temp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        os.replace(temp, path)
