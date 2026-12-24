@@ -125,3 +125,24 @@ def test_settings_that_cannot_be_saved_are_told(window):
     (window.data_dir / "file").write_text("not a folder")
     window._settings_changed()
     assert "couldn't be saved" in window.toast.text()
+
+
+def test_an_unexpected_error_is_shown_once(monkeypatch):
+    import sys
+
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from omnisave.ui.main_window import _show_errors
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # put back afterwards
+    _show_errors(app)
+    shown = []
+
+    def critical(parent, title, text):
+        shown.append(text)
+        sys.excepthook(ValueError, ValueError("odd file"), None)  # it repeats while the message is open
+
+    monkeypatch.setattr(QMessageBox, "critical", critical)
+    sys.excepthook(ValueError, ValueError("odd file"), None)
+    assert len(shown) == 1 and "ValueError: odd file" in shown[0]

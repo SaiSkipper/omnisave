@@ -42,6 +42,16 @@ one clean window: paste a link, pick a format, done.
 |---|---|
 | ![History](docs/history.png) | ![Settings](docs/settings.png) |
 
+## Download for Windows
+
+**[Download OmniSave-windows.zip](https://github.com/SaiSkipper/omnisave/releases/latest/download/OmniSave-windows.zip)**,
+extract it and start `OmniSave.exe`. Python is not needed.
+HD video and MP3 need FFmpeg: `winget install ffmpeg`. Sites change often, so if downloads stop working, use the Python
+version below, where `pip install -U yt-dlp` brings the newest site support.
+
+The program is built from this code by [GitHub Actions](.github/workflows/release.yml), but it is not signed with a
+paid certificate. Windows may warn about it, and Smart App Control refuses to start it. If so, use Python as below.
+
 ## Run it
 
 You need **Python 3.10+** and **FFmpeg** (for HD video and MP3).

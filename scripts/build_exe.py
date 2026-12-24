@@ -1,4 +1,4 @@
-"""Build dist/OmniSave/OmniSave.exe with PyInstaller.   python scripts/build_exe.py"""
+"""Build dist/OmniSave/OmniSave.exe with PyInstaller (pip install pyinstaller first).   python scripts/build_exe.py"""
 
 import sys
 from pathlib import Path
@@ -6,15 +6,14 @@ from pathlib import Path
 import PyInstaller.__main__
 
 ROOT = Path(__file__).resolve().parents[1]
-entry = ROOT / "build" / "launcher.py"
-entry.parent.mkdir(exist_ok=True)
-entry.write_text("from omnisave.app import main\nraise SystemExit(main())\n", encoding="utf-8")
 
 PyInstaller.__main__.run([
-    str(entry),
+    str(ROOT / "scripts" / "launcher.py"),
     "--name", "OmniSave",
     "--windowed",
     "--noconfirm",
+    "--icon", str(ROOT / "scripts" / "icon.ico"),
+    "--recursive-copy-metadata", "omnisave",  # with the licences of the libraries inside
     "--paths", str(ROOT / "src"),
     "--collect-submodules", "yt_dlp",
     "--exclude-module", "tkinter",
