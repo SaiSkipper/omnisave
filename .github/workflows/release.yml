@@ -36,6 +36,17 @@ jobs:
           $bad = $app.HasExited -or -not $title -or $title -match "exception|wrong|error"
           if (-not $app.HasExited) { Stop-Process -Id $app.Id }
           if ($bad) { exit 1 }
+      - name: Try real downloads (a site may block GitHub's servers, so this only informs)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          choco install ffmpeg -y --no-progress | Select-Object -Last 2
+          $out = Join-Path $env:RUNNER_TEMP "downloads"
+          $urls = "https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://www.instagram.com/reel/DggJ6HXJodo/"
+          $run = Start-Process "dist/OmniSave/OmniSave.exe" -ArgumentList (@("--try-download", $out) + $urls) -Wait -PassThru
+          Get-Content "$out/downloads.txt"
+          exit $run.ExitCode
       - run: Copy-Item LICENSE "dist/OmniSave/LICENSE.txt"
       - run: Compress-Archive -Path "dist/OmniSave" -DestinationPath OmniSave-windows.zip
       - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6

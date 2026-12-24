@@ -352,6 +352,36 @@ def test_rejected_session_and_gated_post_asks_to_sign_in_again(tmp_path):
     assert caught.value.session_expired and caught.value.needs_login and "expired" in str(caught.value)
 
 
+# What an expired session gets since December 2026: the sign-in page, with no error code.
+SIGN_IN_PAGE = ("ERROR: [Instagram] X: Failed to parse JSON (caused by JSONDecodeError(\"Expecting value in "
+                "'<!DOCTYPE ': line 1 column 1 (char 0)\")); please report this issue on https://github.com/yt-dlp")
+
+
+def test_sign_in_page_instead_of_the_post_retries_signed_out(tmp_path):
+    reel = {"id": "r1", "title": "Reel", "formats": [{"format_id": "dash"}], "extractor_key": "Instagram"}
+    engine = FakeEngine(info=reel, files=("r1.mp4",), error=[SIGN_IN_PAGE])
+    downloader = Downloader(engine, instagram_cookies=SESSION)
+    result = downloader.download(IG, tmp_path)
+    assert result.files and result.session_expired
+    assert "cookiefile" not in engine.calls[1][1]
+    assert not downloader.signed_in_to_instagram
+
+
+def test_sign_in_page_and_gated_post_asks_to_sign_in_again(tmp_path):
+    with pytest.raises(DownloadError) as caught:
+        Downloader(FakeEngine(error=[SIGN_IN_PAGE, EMPTY]), instagram_cookies=SESSION).download(IG, tmp_path)
+    assert caught.value.session_expired and "expired" in str(caught.value)
+
+
+@pytest.mark.parametrize("second", [SIGN_IN_PAGE, "ERROR: [Instagram] X: The read operation timed out"])
+def test_a_page_that_also_comes_signed_out_keeps_the_sign_in(tmp_path, second):
+    downloader = Downloader(FakeEngine(error=[SIGN_IN_PAGE, second]), instagram_cookies=SESSION)
+    with pytest.raises(DownloadError) as caught:
+        downloader.download(IG, tmp_path)
+    assert not caught.value.session_expired and downloader.signed_in_to_instagram  # Instagram's trouble, not the user's
+    assert "JSON" not in str(caught.value)
+
+
 class Swallowing(FakeEngine):
     """What yt-dlp really does with ``ignoreerrors``: logs the failure and returns nothing."""
 

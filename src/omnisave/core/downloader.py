@@ -242,14 +242,19 @@ class Downloader:
         try:
             info = attempt()
         except EngineError as exc:
-            if not (using_session and _rejects_session(str(exc))):
+            page = _is_a_page(str(exc))
+            if not (using_session and (page or _rejects_session(str(exc)))):
                 raise self._explain(str(exc), url, log) from exc
-            # An expired session gets HTTP 401 even for public posts, and yt-dlp doesn't
-            # fall back by itself. Retry signed-out so public posts keep working.
+            # An expired session gets HTTP 401 or the sign-in page even for public posts, and yt-dlp
+            # doesn't fall back by itself. Retry signed-out so public posts keep working.
+            session = self._instagram_cookies
             self._forget_session()
             try:
                 info = attempt()
             except EngineError as again:
+                if page and not explain_error(str(again), Platform.INSTAGRAM).needs_login:
+                    # Signed-out fares no better, so the page says nothing about the session: keep it.
+                    self._instagram_cookies, self._session_expired = session, False
                 raise self._explain(str(again), url, log) from again
         self._check_session(log)
         return info
@@ -377,6 +382,12 @@ def _rejects_session(raw: str) -> bool:
     return "http error 401" in lowered or "unauthorized" in lowered
 
 
+def _is_a_page(raw: str) -> bool:
+    """Instagram answered with a web page (mostly its sign-in page) where yt-dlp expected data."""
+    lowered = raw.lower()
+    return "failed to parse json" in lowered and "<!doctype" in lowered
+
+
 def _is_photo(item: dict[str, Any]) -> bool:
     """An Instagram/Pinterest item that yt-dlp found no video for, but that has an image."""
     site = str(item.get("extractor_key") or item.get("ie_key") or "").lower()
@@ -447,6 +458,7 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
     (("http error 403",), "{Site} refused the download. Wait a few minutes and try again; if it keeps happening, update yt-dlp."),
     (("video unavailable", "has been removed", "not available", "http error 404"), "This content is unavailable — it may be deleted or blocked in your region."),
     (("ffmpeg is not installed", "ffmpeg not found", "ffmpeg-location"), "FFmpeg is missing. Install it (winget install ffmpeg) and restart OmniSave."),
+    (("failed to parse json",), "{Site} sent something that couldn't be read. Wait a few minutes and try again; if it keeps happening, update yt-dlp."),
     (("getaddrinfo", "timed out", "connection", "network"), "Couldn't reach {site}. Check your internet connection and try again."),
 ]
 

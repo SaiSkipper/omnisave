@@ -35,7 +35,26 @@ def check(folder: Path) -> None:
     app.processEvents()
 
 
+def download(folder: Path, urls: list[str]) -> int:
+    """Try real downloads with the packed program and write what came of them. Sites change and may block a server."""
+    from omnisave.core import Downloader
+
+    lines = []
+    for url in urls:
+        try:
+            files = Downloader().download(url, folder).files
+            lines.append(f"saved {url}: " + ", ".join(f"{file.suffix} {file.stat().st_size:,} bytes" for file in files))
+        except Exception as error:
+            lines.append(f"FAILED {url}: {type(error).__name__}: {error}")
+    (folder / "downloads.txt").write_text("\n".join(lines), encoding="utf-8")
+    return any(line.startswith("FAILED") for line in lines)
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--try-download"]:
+        folder = Path(sys.argv[2])
+        folder.mkdir(parents=True, exist_ok=True)
+        return download(folder, sys.argv[3:])
     if sys.argv[1:2] != ["--check"]:
         from omnisave.app import main as start
 
